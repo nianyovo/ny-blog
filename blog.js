@@ -98,6 +98,7 @@ function sanitizeSlug(str) {
 
 function loadAllPosts() {
   ensureDir(POSTS_DIR);
+  const shelf = loadShelf();
   const files = fs
     .readdirSync(POSTS_DIR)
     .filter(f => /\.(md|txt)$/i.test(f) && !f.startsWith('.'));
@@ -120,7 +121,7 @@ function loadAllPosts() {
       category: '随笔',
     });
 
-    const { html, headings } = renderMarkdown(body);
+    const { html, headings } = renderMarkdown(body, { shelf, rootPrefix: '../' });
     const wordCount = countWords(body);
     const readingMinutes = Math.max(1, Math.round(wordCount / 320));
     const plainExcerpt = stripMarkdown(body).slice(0, 115);
@@ -525,7 +526,7 @@ function startDevServer(preferredPort = 4321) {
       if (pathname === '/api/preview' && req.method === 'POST') {
         const body = await readJsonBody(req);
         res.writeHead(200, { 'Content-Type': 'application/json; charset=utf-8' });
-        res.end(JSON.stringify(renderMarkdown(body.markdown || '')));
+        res.end(JSON.stringify(renderMarkdown(body.markdown || '', { shelf: loadShelf(), rootPrefix: '' })));
         return;
       }
 
@@ -627,6 +628,7 @@ function startDevServer(preferredPort = 4321) {
         const pad = n => String(n).padStart(2, '0');
         const defaultStamp = `${now.getFullYear()}-${pad(now.getMonth() + 1)}-${pad(now.getDate())} ${pad(now.getHours())}:${pad(now.getMinutes())}`;
         const customDate = String(body.date || '').trim().replace('T', ' ').slice(0, 16);
+        const shelfId = String(body.shelfId || '').trim();
         const item = {
           id: 'm-' + Date.now(),
           date: customDate || defaultStamp,
@@ -635,6 +637,7 @@ function startDevServer(preferredPort = 4321) {
           private: Boolean(body.private),
           content: String(body.content || '').trim(),
           images: Array.isArray(body.images) ? body.images.slice(0, 9) : [],
+          ...(shelfId ? { shelfId } : {}),
           notes: [],
           likes: 0,
         };

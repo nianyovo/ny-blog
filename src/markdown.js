@@ -89,6 +89,7 @@ function stripMarkdown(md) {
     .replace(/^:::details\s+/gm, '')
     .replace(/^:::\s*$/gm, '')
     .replace(/^:::bookmark\s+([^\n|]+).*$/gm, '$1')
+    .replace(/^:::\s*shelf\s+(?:[^|\n]+\|\s*)?([^\n]+)$/gim, '$1')
     .replace(/^>\s*\[!(?:NOTE|TIP|IMPORTANT|WARNING|CAUTION)\]\s*/gim, '')
     .replace(/`([^`]+)`/g, '$1')
     .replace(/!\[[^\]]*\]\([^)]+\)/g, '')
@@ -207,7 +208,51 @@ function parseInline(text) {
   return out;
 }
 
-function renderMarkdown(markdown, { _nested = false } = {}) {
+function resolveEmbedImg(src, rootPrefix = '') {
+  if (!src) return '';
+  if (/^(https?:|data:|\/)/i.test(src)) return src;
+  return `${rootPrefix}${String(src).replace(/^(\.\.\/)+/, '')}`;
+}
+
+function renderShelfEmbedHtml(item, { rootPrefix = '', fallbackId = '', fallbackTitle = '' } = {}) {
+  const id = item?.id || fallbackId || '';
+  const title = item?.title || fallbackTitle || '未找到该收藏条目';
+  const type = item?.type || '收藏';
+  const status = item?.status || '看过';
+  const creator = item?.creator || '';
+  const comment = item?.comment || '';
+  const tone = item?.tone || 'sage';
+  const rating = Math.min(5, Math.max(0, Number(item?.rating ?? 5)));
+  const coverSrc = item?.cover ? resolveEmbedImg(item.cover, rootPrefix) : '';
+  const chipCls = /影视|书籍|电影/.test(type)
+    ? 'cat-chip cat-emerald'
+    : /游戏/.test(type)
+    ? 'cat-chip cat-amber'
+    : /好物|收藏|珍藏/.test(type)
+    ? 'cat-chip cat-sky'
+    : 'cat-chip cat-coral';
+
+  return (
+    `<div class="md-shelf-ref" data-shelf-open="${escapeHtml(id)}" data-shelf-id="${escapeHtml(id)}" data-shelf-title="${escapeHtml(title)}" role="button" tabindex="0" title="点击展开「${escapeHtml(title)}」详情">` +
+      `<div class="md-sr-cover tone-bg-${escapeHtml(tone)}">` +
+        (coverSrc
+          ? `<img src="${escapeHtml(coverSrc)}" alt="${escapeHtml(title)}" />`
+          : `<span class="md-sr-type">${escapeHtml(type)}</span><span class="md-sr-chars font-serif-cn">${escapeHtml(String(title).slice(0, 2))}</span>`) +
+      `</div>` +
+      `<div class="md-sr-body">` +
+        `<div class="md-sr-top">` +
+          `<span class="${chipCls}">${escapeHtml(status)} · ${escapeHtml(type)}</span>` +
+          `<span class="stars-row">${'★'.repeat(rating)}${'☆'.repeat(5 - rating)}</span>` +
+        `</div>` +
+        `<div class="md-sr-title font-serif-cn">${escapeHtml(title)}</div>` +
+        (creator ? `<div class="md-sr-meta">${escapeHtml(creator)}</div>` : '') +
+        (comment ? `<div class="md-sr-comment">${escapeHtml(comment)}</div>` : '') +
+      `</div>` +
+    `</div>`
+  );
+}
+
+function renderMarkdown(markdown, { _nested = false, shelf = [], rootPrefix = '' } = {}) {
   const rawLines = String(markdown || '').replace(/\r\n/g, '\n').split('\n');
   const footnotes = [];
   const lines = [];
@@ -295,7 +340,7 @@ function renderMarkdown(markdown, { _nested = false } = {}) {
         i++;
       }
       i++;
-      const innerRendered = renderMarkdown(innerLines.join('\n'), { _nested: true }).html;
+      const innerRendered = renderMarkdown(innerLines.join('\n'), { _nested: true, shelf, rootPrefix }).html;
       html.push(
         `<details class="md-details">` +
           `<summary class="md-details-sum">${parseInline(sumTitle)}</summary>` +
@@ -323,6 +368,20 @@ function renderMarkdown(markdown, { _nested = false } = {}) {
           `</div>` +
         `</a>`
       );
+      i++;
+      continue;
+    }
+
+    // 4b. Shelf Collection Reference Card :::shelf s-id | Title
+    const shelfMatch = line.match(/^:::\s*shelf\s+(.+)$/i);
+    if (shelfMatch) {
+      const parts = shelfMatch[1].split('|').map(s => s.trim());
+      const refKey = parts[0] || '';
+      const refTitle = parts[1] || parts[0] || '';
+      const found =
+        (shelf || []).find(s => s.id === refKey) ||
+        (shelf || []).find(s => s.title === refKey || (refTitle && s.title === refTitle));
+      html.push(renderShelfEmbedHtml(found, { rootPrefix, fallbackId: refKey, fallbackTitle: refTitle }));
       i++;
       continue;
     }
@@ -463,7 +522,7 @@ function renderMarkdown(markdown, { _nested = false } = {}) {
     while (
       i < lines.length &&
       lines[i].trim() &&
-      !/^(```|\$\$|:::\s*(?:details|bookmark)|#{1,4}\s|>\s?|(-{3,}|\*{3,}|_{3,})\s*$|\s*[-*+]\s+|\s*\d+\.\s+)/i.test(lines[i]) &&
+      !/^(```|\$\$|:::\s*(?:details|bookmark|shelf)|#{1,4}\s|>\s?|(-{3,}|\*{3,}|_{3,})\s*$|\s*[-*+]\s+|\s*\d+\.\s+)/i.test(lines[i]) &&
       !(lines[i].includes('|') && i + 1 < lines.length && /^\s*\|?[\s:-]+\|[\s|:-]*$/.test(lines[i + 1]))
     ) {
       paraLines.push(lines[i].trim());
@@ -527,5 +586,6 @@ module.exports = {
   stripMarkdown,
   countWords,
   renderMarkdown,
+  renderShelfEmbedHtml,
   serializeDocument,
 };

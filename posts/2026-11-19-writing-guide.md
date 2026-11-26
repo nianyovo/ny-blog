@@ -3,7 +3,7 @@ title: "手搓一座零依赖个人站：把赛博领地握在自己手里"
 date: "2026-11-19"
 category: "造物"
 tags: ["独立站点", "极简架构"]
-featured: true
+featured: false
 private: false
 cover: "uploads/desk-notebook.svg"
 summary: "甩掉几百兆的 node_modules，只留纯文本、本地文件夹和自己写得懂的几百行代码。"

@@ -1721,14 +1721,40 @@
           body: JSON.stringify(payload),
         });
         const out = await res.json();
+        const bindShelfDelete = root => {
+          root.querySelectorAll('[data-del-shelf]').forEach(btn => {
+            if (btn.dataset.delBound) return;
+            btn.dataset.delBound = '1';
+            btn.addEventListener('click', async () => {
+              if (!confirm('从收藏夹移除这一项吗？')) return;
+              const id = btn.getAttribute('data-del-shelf');
+              const r = await fetch(`/api/shelf?id=${encodeURIComponent(id)}`, { method: 'DELETE' });
+              if ((await r.json()).ok) {
+                btn.closest('.shelf-card')?.remove();
+                showGlobalToast('已移除');
+              }
+            });
+          });
+        };
+
         if (out.ok && out.item && shelfGrid) {
           const it = out.item;
+          const chipCls = /影视|书籍|电影/.test(it.type)
+            ? 'cat-chip cat-emerald'
+            : /游戏/.test(it.type)
+            ? 'cat-chip cat-amber'
+            : /好物|收藏|珍藏/.test(it.type)
+            ? 'cat-chip cat-sky'
+            : 'cat-chip cat-coral';
           const card = document.createElement('article');
-          card.className = 'shelf-card moment-card just-posted';
+          card.className = 'shelf-card just-posted';
           card.setAttribute('data-shelf-card', it.id);
           card.setAttribute('data-shelf-item', it.type);
+          card.setAttribute('data-spotlight', '');
+          card.setAttribute('data-tilt', '');
           card.innerHTML = `
-            <div class="artifact-cover tone-bg-sage">
+            <span class="holo-glare"></span>
+            <div class="artifact-cover tone-bg-${escapeHtml(it.tone || 'sage')}">
               ${
                 it.cover
                   ? `<img src="${escapeHtml(it.cover)}" alt="${escapeHtml(it.title)}" data-zoomable />`
@@ -1737,9 +1763,12 @@
               }
             </div>
             <div>
-              <div style="display:flex; align-items:center; justify-content:space-between; gap:8px; margin-bottom:6px;">
-                <span class="cat-chip cat-sage">${escapeHtml(it.status)} · ${escapeHtml(it.type)}</span>
-                <span class="stars-row">${'★'.repeat(it.rating)}${'☆'.repeat(5 - it.rating)}</span>
+              <div style="display:flex; align-items:center; justify-content:space-between; gap:8px; margin-bottom:6px; flex-wrap:wrap;">
+                <span class="${chipCls}">${escapeHtml(it.status)} · ${escapeHtml(it.type)}</span>
+                <div style="display:flex; align-items:center; gap:6px; flex-shrink:0;">
+                  <button type="button" class="moment-quick-btn" data-owner-only="1" data-del-shelf="${escapeHtml(it.id)}">删除</button>
+                  <span class="stars-row">${'★'.repeat(it.rating)}${'☆'.repeat(Math.max(0, 5 - it.rating))}</span>
+                </div>
               </div>
               <h3 class="font-serif-cn" style="font-size:18px; font-weight:700; margin:0 0 4px;">${escapeHtml(it.title)}</h3>
               <div style="font-size:12px; color:var(--ink-muted); margin-bottom:10px;">${escapeHtml(it.creator)}</div>
@@ -1747,6 +1776,8 @@
             </div>`;
           shelfGrid.prepend(card);
           bindZoomableImages(card);
+          bindHoloTilt(card);
+          bindShelfDelete(card);
           shelfModal.classList.remove('open');
           shelfModal.querySelector('#qs-title').value = '';
           shelfModal.querySelector('#qs-creator').value = '';
@@ -1758,6 +1789,8 @@
     }
 
     scope.querySelectorAll('[data-del-shelf]').forEach(btn => {
+      if (btn.dataset.delBound) return;
+      btn.dataset.delBound = '1';
       btn.addEventListener('click', async () => {
         if (!confirm('从收藏夹移除这一项吗？')) return;
         const id = btn.getAttribute('data-del-shelf');

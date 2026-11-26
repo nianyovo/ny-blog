@@ -1,4 +1,4 @@
-const { escapeHtml, renderMarkdown } = require('./markdown');
+const { escapeHtml, renderMarkdown, renderShelfEmbedHtml } = require('./markdown');
 
 const ICO = {
   search: `<svg class="ico" viewBox="0 0 24 24"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg>`,
@@ -307,6 +307,7 @@ function renderLayout({
     readingTitle: readingTitle || '',
     searchData,
     moments: (moments || []).map(m => ({ ...m, private: Boolean(m.private) })),
+    shelf: shelf || [],
     siteMeta: {
       title: site.title || '自留地',
       author: site.author || site.title || '自留地',
@@ -472,10 +473,58 @@ function renderLayout({
     </div>
   </div>
 
+  <!-- Enlarged Shelf Detail Modal (Click any Shelf Card or Embedded Reference Card) -->
+  <div id="shelf-detail-modal" class="modal-backdrop">
+    <div class="modal-box shelf-detail-box">
+      <div class="shelf-detail-head">
+        <div style="display:flex; align-items:center; gap:8px; flex-wrap:wrap;">
+          <span id="sd-chip" class="cat-chip">看过 · 影视</span>
+          <span id="sd-stars" class="stars-row">★★★★★</span>
+        </div>
+        <button type="button" id="sd-close-btn" class="ui-clear-btn visible" title="关闭 (ESC)">×</button>
+      </div>
+      <div class="shelf-detail-stage">
+        <div id="sd-cover" class="artifact-cover shelf-detail-cover tone-bg-sage"></div>
+        <div class="shelf-detail-meta">
+          <h2 id="sd-title" class="font-serif-cn shelf-detail-title"></h2>
+          <div id="sd-creator" class="shelf-detail-creator"></div>
+          <div id="sd-comment" class="shelf-detail-comment"></div>
+        </div>
+      </div>
+      ${
+        localDev
+          ? `<div class="shelf-detail-foot" data-owner-only="1">
+              <button type="button" id="sd-quote-moment" class="btn-secondary" style="font-size:12.5px; padding:6px 13px;">引用到动态</button>
+              <button type="button" id="sd-copy-md" class="btn-secondary" style="font-size:12.5px; padding:6px 13px;">复制文章引用</button>
+            </div>`
+          : ''
+      }
+    </div>
+  </div>
+
+  ${
+    localDev
+      ? `<div id="front-shelf-picker-modal" class="modal-backdrop" data-owner-only="1">
+          <div class="modal-box" style="max-width:500px;">
+            <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:12px;">
+              <strong class="font-serif-cn" style="font-size:17px;">选择要引用的收藏</strong>
+              <button type="button" id="fsp-close-btn" class="ui-clear-btn visible" title="关闭">×</button>
+            </div>
+            <div class="ui-input-wrap" style="height:38px; padding:0 12px; margin-bottom:10px; border-radius:10px;">
+              <span class="ui-input-icon">${ICO.search}</span>
+              <input id="fsp-search" type="text" placeholder="搜索收藏名称、作者或分类…" />
+            </div>
+            <div id="fsp-list" class="shelf-picker-list"></div>
+          </div>
+        </div>`
+      : ''
+  }
+
   <script>
     window.__SEARCH_INDEX__ = ${JSON.stringify(searchData)};
     window.__TYPEWRITER__ = ${JSON.stringify(site.typewriterPhrases || [])};
     window.__MOMENTS__ = ${JSON.stringify((moments || []).map(m => ({ ...m, private: Boolean(m.private) })))};
+    window.__SHELF__ = ${JSON.stringify(shelf || [])};
     window.__SITE_META__ = ${JSON.stringify({
       title: site.title || '自留地',
       author: site.author || site.title || '自留地',
@@ -790,6 +839,7 @@ function renderMomentsPage({ site, posts, moments: rawMoments, shelf, localDev }
     <section id="inline-composer" class="inline-composer" data-owner-only="1">
       <textarea id="ic-content" class="composer-textarea" placeholder="记录当下…"></textarea>
       <div id="ic-thumbs" class="thumb-strip"></div>
+      <div id="ic-shelf-preview" class="ic-shelf-preview" style="display:none;"></div>
       <div id="ic-loc-drawer" class="ic-loc-drawer">
         <span style="color:var(--accent); display:inline-flex; flex-shrink:0;">${ICO.pin}</span>
         <input id="ic-location" type="text" placeholder="手动输入地点（如：徐州 · 云龙湖 / 街角咖啡馆），或点右侧自动获取…" />
@@ -800,6 +850,9 @@ function renderMomentsPage({ site, posts, moments: rawMoments, shelf, localDev }
         <div style="display:flex; align-items:center; gap:6px; flex-wrap:wrap;">
           <button type="button" id="ic-add-img" class="pill-action-btn" style="height:30px; font-size:12px; color:var(--accent); border-color:var(--accent);">
             ${ICO.image}<span>图片</span>
+          </button>
+          <button type="button" id="ic-shelf-btn" class="pill-action-btn" style="height:30px; padding:0 11px; font-size:12px;" title="引用一条收藏卡片">
+            ${ICO.bookmark}<span id="ic-shelf-label">引用收藏</span>
           </button>
           <button type="button" class="mood-chip-btn active" data-ic-mood="日常">#日常</button>
           <button type="button" class="mood-chip-btn" data-ic-mood="周末">#周末</button>
@@ -865,6 +918,10 @@ function renderMomentsPage({ site, posts, moments: rawMoments, shelf, localDev }
               ${notes.map(n => `<div><strong style="color:var(--accent); font-weight:600;">追记：</strong>${escapeHtml(n)}</div>`).join('')}
             </div>`;
 
+          const shelfRefHtml = m.shelfId
+            ? renderShelfEmbedHtml((shelf || []).find(s => s.id === m.shelfId), { rootPrefix: '', fallbackId: m.shelfId })
+            : '';
+
           return `
         <article class="moment-card reveal-on-scroll" data-moment-card="${escapeHtml(m.id)}" data-moment-date="${escapeHtml(m.date || '')}" data-moment-ym="${escapeHtml(ymKey)}" ${m.private ? 'data-private="1"' : ''} style="transition-delay:${Math.min(idx * 45, 200)}ms;">
           <div style="display:flex; align-items:center; justify-content:space-between; margin-bottom:10px; font-size:12px; color:var(--ink-muted); flex-wrap:wrap; gap:8px;">
@@ -892,8 +949,9 @@ function renderMomentsPage({ site, posts, moments: rawMoments, shelf, localDev }
               <time class="font-mono-num" ${localDev ? `data-time-toggle="${escapeHtml(m.id)}" style="cursor:pointer;" title="点击调整发布时间"` : ''}>${escapeHtml(m.date)}</time>
             </div>
           </div>
-          <p style="font-size:15px; line-height:1.85; margin:0 0 10px; color:var(--ink); white-space:pre-line;">${escapeHtml(m.content)}</p>
+          ${ m.content ? `<p style="font-size:15px; line-height:1.85; margin:0 0 10px; color:var(--ink); white-space:pre-line;">${escapeHtml(m.content)}</p>` : '' }
           ${galleryHtml}
+          ${shelfRefHtml}
           ${notesHtml}
           ${
             localDev
@@ -1096,27 +1154,27 @@ function renderShelfPage({ site, posts, moments, shelf, localDev }) {
       ${items
         .map(
           (item, idx) => `
-        <article class="shelf-card reveal-on-scroll" data-shelf-card="${escapeHtml(item.id)}" data-spotlight data-tilt data-shelf-item="${escapeHtml(item.type)}" style="transition-delay:${Math.min(idx * 50, 200)}ms;">
+        <article class="shelf-card reveal-on-scroll" data-shelf-card="${escapeHtml(item.id)}" data-shelf-open="${escapeHtml(item.id)}" data-spotlight data-tilt data-shelf-item="${escapeHtml(item.type)}" style="transition-delay:${Math.min(idx * 50, 200)}ms;" title="点击展开详情">
           <span class="holo-glare"></span>
           <div class="artifact-cover tone-bg-${escapeHtml(item.tone || 'terracotta')}">
             ${
               item.cover
-                ? `<img src="${escapeHtml(resolveImg(item.cover, ''))}" alt="${escapeHtml(item.title)}" data-zoomable />`
+                ? `<img src="${escapeHtml(resolveImg(item.cover, ''))}" alt="${escapeHtml(item.title)}" />`
                 : `<span style="font-size:10px; opacity:0.8; padding-left:4px;">${escapeHtml(item.type)}</span>
                    <span class="font-serif-cn" style="font-size:21px; font-weight:700; padding-left:4px;">${escapeHtml(String(item.title || '').slice(0, 2))}</span>`
             }
           </div>
           <div>
-            <div style="display:flex; align-items:center; justify-content:space-between; gap:8px; margin-bottom:6px;">
+            <div style="display:flex; align-items:center; justify-content:space-between; gap:8px; margin-bottom:5px; flex-wrap:wrap;">
               <span class="${categoryChipClass(item.type)}">${escapeHtml(item.status || '看过')} · ${escapeHtml(item.type)}</span>
-              <div style="display:flex; align-items:center; gap:6px;">
+              <div style="display:flex; align-items:center; gap:6px; flex-shrink:0;">
                 ${localDev ? `<button type="button" class="moment-quick-btn" data-owner-only="1" data-del-shelf="${escapeHtml(item.id)}">删除</button>` : ''}
                 <span class="stars-row">${'★'.repeat(item.rating || 5)}${'☆'.repeat(Math.max(0, 5 - (item.rating || 5)))}</span>
               </div>
             </div>
-            <h3 class="font-serif-cn" style="font-size:18px; font-weight:700; margin:0 0 4px;">${escapeHtml(item.title)}</h3>
-            <div style="font-size:12px; color:var(--ink-muted); margin-bottom:10px;">${escapeHtml(item.creator || '')}</div>
-            <p style="font-size:13.8px; line-height:1.75; color:var(--ink-secondary); margin:0;">${escapeHtml(item.comment || '')}</p>
+            <h3 class="font-serif-cn" style="font-size:17.5px; font-weight:700; margin:0 0 3px;" title="${escapeHtml(item.title)}">${escapeHtml(item.title)}</h3>
+            <div style="font-size:12px; color:var(--ink-muted); margin-bottom:7px;" title="${escapeHtml(item.creator || '')}">${escapeHtml(item.creator || '')}</div>
+            <p style="font-size:13.6px; line-height:1.68; color:var(--ink-secondary); margin:0;">${escapeHtml(item.comment || '')}</p>
           </div>
         </article>`
         )
@@ -1358,7 +1416,7 @@ function buildGithubContribData(posts, moments, weeks = 45) {
 function renderAboutPage({ site, posts, moments: rawMoments, shelf, localDev }) {
   const moments = sortMomentsDesc(rawMoments);
   const nav = getNavLabels(site);
-  const { html } = renderMarkdown(site.aboutContent || '');
+  const { html } = renderMarkdown(site.aboutContent || '', { shelf, rootPrefix: '' });
   const runningDays = calcRunningDays(site.startDate);
   const pubPosts = posts.filter(p => !p.private).length;
   const pubMoments = (moments || []).filter(m => !m.private).length;
@@ -1693,6 +1751,7 @@ function renderStudioPage({ site }) {
             <button type="button" class="st-popover-opt" data-fmt-act="callout-important"><span>重要强调框</span><span class="slash-item-hint">[!IMPORTANT]</span></button>
             <button type="button" class="st-popover-opt" data-fmt-act="callout-warning"><span>注意事项框</span><span class="slash-item-hint">[!WARNING]</span></button>
             <button type="button" class="st-popover-opt" data-fmt-act="details"><span>折叠详情块</span><span class="slash-item-hint">:::details</span></button>
+            <button type="button" class="st-popover-opt" data-fmt-act="shelf-ref"><span>引用收藏卡片</span><span class="slash-item-hint">:::shelf</span></button>
             <button type="button" class="st-popover-opt" data-fmt-act="bookmark"><span>网页书签卡</span><span class="slash-item-hint">:::bookmark</span></button>
             <div class="st-menu-div"></div>
             <button type="button" class="st-popover-opt" data-fmt-act="ul"><span>无序列表</span><span class="slash-item-hint">- 空格</span></button>
@@ -1943,6 +2002,7 @@ function renderStudioPage({ site }) {
             <button type="button" class="slash-item" data-slash-cmd="details"><span>折叠详情块</span><span class="slash-item-hint">:::details</span></button>
             <button type="button" class="slash-item" data-slash-cmd="code"><span>多语言代码块</span><span class="slash-item-hint">&#96;&#96;&#96;</span></button>
             <button type="button" class="slash-item" data-slash-cmd="math-block"><span>数学公式块</span><span class="slash-item-hint">$$</span></button>
+            <button type="button" class="slash-item" data-slash-cmd="shelf-ref"><span>引用收藏卡片</span><span class="slash-item-hint">:::shelf</span></button>
             <button type="button" class="slash-item" data-slash-cmd="bookmark"><span>网页书签卡片</span><span class="slash-item-hint">:::bookmark</span></button>
             <button type="button" class="slash-item" data-slash-cmd="footnote"><span>文末脚注引用</span><span class="slash-item-hint">[^1]</span></button>
             <button type="button" class="slash-item" data-slash-cmd="hr"><span>水平分割线</span><span class="slash-item-hint">---</span></button>
@@ -1967,6 +2027,7 @@ function renderStudioPage({ site }) {
 
         <div id="mm-attachments-box" class="flomo-attachments">
           <div id="mm-nine-grid" class="nine-grid-uploader"></div>
+          <div id="mm-shelf-chip-box" class="ic-shelf-preview" style="display:none;"></div>
           <div id="mm-notes-chips" style="display:grid; gap:6px;"></div>
         </div>
 
@@ -1993,6 +2054,10 @@ function renderStudioPage({ site }) {
           <div class="flomo-tools">
             <button type="button" id="mm-pick-photos" class="flomo-tool-pill" title="添加照片（支持拖拽排序，最多9张）">
               ${ICO.image}<span id="mm-photo-btn-label">图片</span>
+            </button>
+
+            <button type="button" id="mm-shelf-toggle" class="flomo-tool-pill" title="引用一条收藏卡片">
+              ${ICO.bookmark}<span id="mm-shelf-pill-text">引用收藏</span>
             </button>
 
             <div style="position:relative;">
@@ -2264,6 +2329,21 @@ function renderStudioPage({ site }) {
       </div>
     </div>
   </section>
+
+  <!-- Studio Shelf Reference Picker Modal -->
+  <div id="st-shelf-picker-modal" class="modal-backdrop">
+    <div class="modal-box" style="max-width:500px; background:var(--st-card);">
+      <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:12px;">
+        <strong class="font-serif-cn" style="font-size:17px;">选择要引用的收藏</strong>
+        <button type="button" id="ssp-close-btn" class="ui-clear-btn visible" title="关闭">×</button>
+      </div>
+      <div class="st-rail-search" style="margin-bottom:10px;">
+        <span style="color:var(--st-ink-3); display:inline-flex;">${ICO.search}</span>
+        <input id="ssp-search" type="text" placeholder="搜索收藏名称、作者或分类…" />
+      </div>
+      <div id="ssp-list" class="shelf-picker-list"></div>
+    </div>
+  </div>
 
   <!-- Studio Lightbox for Clicking Photos -->
   <div id="st-lightbox" class="lightbox-backdrop">
